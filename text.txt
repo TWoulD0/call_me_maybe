@@ -1,0 +1,17 @@
+export XDG_CACHE_HOME=$HOME/goinfre/.cache
+export PIP_CACHE_DIR=$HOME/goinfre/.cache/pip
+export HF_HOME=$HOME/goinfre/.cache/huggingface
+export TRANSFORMERS_CACHE=$HOME/goinfre/.cache/huggingface
+export TORCH_HOME=$HOME/goinfre/.cache/torch
+
+
+mkdir -p $HOME/goinfre/.cache/pip
+mkdir -p $HOME/goinfre/.cache/huggingface
+mkdir -p $HOME/goinfre/.cache/torch
+
+
+python3 -m venv venv
+source venv/bin/activate
+
+
+pip install torch transformers huggingface_hub
