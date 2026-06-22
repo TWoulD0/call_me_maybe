@@ -55,7 +55,7 @@ class Model:
             available_tokens = set(tokens)
 
             logits = self.model.get_logits_from_input_ids(ids)
-            new_logits = [-float("inf")] * len(logits)
+            new_logits = [float("-inf")] * len(logits)
             for i in available_tokens:
                 new_logits[i] = logits[i]
             next_token = new_logits.index(max(new_logits))
@@ -70,12 +70,11 @@ class Model:
             for name in function_names:
                 if cleaned_output == name:
                     return cleaned_output
-    
 
     def extract(self, prompt: str, function: dict) -> dict:
         parameter = parameter_prompt(prompt, function)
-
         ids = self.model.encode(parameter)[0].tolist()
+
         generated = []
         params = {}
         parenthese = []
@@ -86,14 +85,15 @@ class Model:
             value_tokens: list[int] = []
 
             for _ in range(50):
-                logits = self.model.get_logits_from_input_ids(ids + generated + value_tokens)
+                logits = self.model.get_logits_from_input_ids(
+                    ids + generated + value_tokens)
                 next_token = logits.index(max(logits))
                 token_text = self.model.decode([next_token])
 
-                if ('(' in token_text or '{' in token_text or '[' in token_text):
+                if '(' in token_text or '{' in token_text or '[' in token_text:
                     parenthese.append(token_text)
-                elif ((')' in token_text or '}' in token_text or ']' in token_text)
-                       and len(parenthese) != 0):
+                elif ((')' in token_text or '}' in token_text or ']'
+                       in token_text) and len(parenthese) != 0):
                     value_tokens.append(next_token)
                     parenthese.pop()
                     continue
@@ -101,11 +101,8 @@ class Model:
                     break
                 value_tokens.append(next_token)
 
-
             check_value = self.model.decode(value_tokens).strip().strip('"')
-            print(f"-------- {check_value} --------")
             check_value = check_value.split('"')[0].rstrip(',').strip()
-            print(f"++++++++ {check_value} ++++++++")
             if not check_value:
                 params[key] = 0.0 if value['type'] == 'number' else ""
             elif value['type'] in ('number', 'integer'):
@@ -122,4 +119,3 @@ class Model:
 
             generated += value_tokens
         return params
-

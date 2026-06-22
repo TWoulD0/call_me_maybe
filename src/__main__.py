@@ -3,13 +3,14 @@ from llm_sdk.llm_sdk import Small_LLM_Model
 from .main import Model
 import json
 import os
+import sys
 
 
 def main():
-    small_llm = Small_LLM_Model()
     func = load_functions()
     prompts = load_prompts()
-
+    sys.exit(0)
+    small_llm = Small_LLM_Model()
     model = Model(small_llm)
 
     results = []
