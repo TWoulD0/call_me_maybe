@@ -1,24 +1,24 @@
-.PHONY: install run debug clean lint lint-strict
+.PHONY: install run debug clean lint lint-strict test
 
 install:
-	pip install flake8 mypy
+	uv sync
 
 run:
-	python3 -m src
+	uv run python -m src
 
 debug:
-	python3 -m pdb -m src
+	uv run python -m pdb -m src
 
 clean:
-	rm -rf __pycache__ */__pycache__ */*/__pycache__
+	rm -rf __pycache__ src/__pycache__ tests/__pycache__
 	rm -rf .mypy_cache .pytest_cache
 	rm -rf data/output
 
 lint:
-	python3 flake8 .
-	python3 mypy . --warn-return-any --warn-unused-ignores \
+	uv run flake8 .
+	uv run mypy . --warn-return-any --warn-unused-ignores \
 		--ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
 lint-strict:
-	python3 flake8 .
-	python3 mypy . --strict
+	uv run flake8 .
+	uv run mypy . --strict

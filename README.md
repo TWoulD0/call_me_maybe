@@ -30,49 +30,41 @@ then parameter extraction), and writes the results to a single JSON file.
 
 ## Instructions
 
-The project uses a Python virtual environment (`venv`) with `pip` for
-dependency management.
+The project uses [`uv`](https://docs.astral.sh/uv/) for dependency and
+environment management. Dependencies are declared in `pyproject.toml` and
+pinned in `uv.lock`; `uv sync` reproduces the exact environment.
 
 ### Environment setup (42 machines)
 
 The `/home` partition on 42 machines is too small to hold the model weights and
-package caches, so all caches are redirected to `/goinfre` before installing or
-running anything:
+caches, so they are redirected to `/goinfre` before the first run (the Qwen
+weights are downloaded on first use):
 
 ```sh
 export XDG_CACHE_HOME=$HOME/goinfre/.cache
-export PIP_CACHE_DIR=$HOME/goinfre/.cache/pip
 export HF_HOME=$HOME/goinfre/.cache/huggingface
-export TRANSFORMERS_CACHE=$HOME/goinfre/.cache/huggingface
 export TORCH_HOME=$HOME/goinfre/.cache/torch
 
-mkdir -p $HOME/goinfre/.cache/pip
-mkdir -p $HOME/goinfre/.cache/huggingface
-mkdir -p $HOME/goinfre/.cache/torch
+mkdir -p $HOME/goinfre/.cache/huggingface $HOME/goinfre/.cache/torch
 ```
 
 ### Installation
 
 ```sh
-python3 -m venv venv
-source venv/bin/activate
-pip install numpy pydantic
+uv sync
 ```
 
-`numpy` and `pydantic` are the only packages used directly by the code in
-`src/`. The provided `llm_sdk` (copied into the project root) additionally
-requires `torch`, `transformers`, and `huggingface_hub` at runtime to download
-and run the Qwen model — these are **dependencies of the SDK, not imported
-anywhere in `src/`**:
-
-```sh
-pip install torch transformers huggingface_hub
-```
+`uv sync` reads `pyproject.toml`/`uv.lock` and installs everything into a local
+`.venv`. The code in `src/` uses only `numpy` and `pydantic` directly. The
+provided `llm_sdk` (copied into the project root) additionally needs `torch`,
+`transformers`, and `huggingface-hub` at runtime to download and run the Qwen
+model — these are **dependencies of the SDK, not imported anywhere in `src/`**,
+and `uv sync` installs them automatically.
 
 ### Running
 
 ```sh
-python3 -m src
+uv run python -m src
 ```
 
 A `Makefile` is provided with the standard targets: `make install`, `make run`,
@@ -202,7 +194,7 @@ exactly.
 ## Example usage
 
 ```sh
-$ python3 -m src
+$ uv run python -m src
 $ cat data/output/function_calling_results.json
 [
   {

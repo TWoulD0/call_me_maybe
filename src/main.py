@@ -1,7 +1,10 @@
 import re
+from typing import Any
 
 
-def function_prompt(prompt: str, functions: list[dict]) -> str:
+def function_prompt(prompt: str, functions: list[dict[str, Any]]) -> str:
+    """Build the prompt used to make the model choose a function."""
+
     result = "Available functions:\n\n"
     for func in functions:
         result += f"Function: {func['name']}\n"
@@ -14,7 +17,9 @@ def function_prompt(prompt: str, functions: list[dict]) -> str:
     return result
 
 
-def parameter_prompt(prompt: str, function: dict) -> str:
+def parameter_prompt(prompt: str, function: dict[str, Any]) -> str:
+    """Build the prompt used to extract a function's argument values."""
+
     if function['name'] == "fn_reverse_string":
         resultat = "Parameters: {"
     else:
@@ -35,10 +40,16 @@ def parameter_prompt(prompt: str, function: dict) -> str:
 
 
 class Model:
-    def __init__(self, model):
+    """Function-calling engine driven by constrained decoding."""
+
+    def __init__(self, model: Any):
+        """Store the LLM SDK instance used for encoding and logits."""
+
         self.model = model
 
-    def select(self, prompt: str, functions: list[dict]) -> str:
+    def select(self, prompt: str, functions: list[dict[str, Any]]) -> str:
+        """Select a function name using constrained decoding."""
+
         selection_prompt = function_prompt(prompt, functions)
 
         ids = self.model.encode(selection_prompt)[0].tolist()
@@ -66,12 +77,16 @@ class Model:
             position += 1
 
             # try:
-            cleaned_output = output.strip()
+            cleaned_output = str(output.strip())
             for name in function_names:
                 if cleaned_output == name:
                     return cleaned_output
 
-    def extract(self, prompt: str, function: dict) -> dict:
+        return ""
+
+    def extract(self, prompt: str, function: dict[str, Any]) -> dict[str, Any]:
+        """Extract argument values for the selected function."""
+
         parameter = parameter_prompt(prompt, function)
         ids = self.model.encode(parameter)[0].tolist()
 
