@@ -1,4 +1,4 @@
-import re
+import json
 from typing import Any
 
 
@@ -20,10 +20,10 @@ def function_prompt(prompt: str, functions: list[dict[str, Any]]) -> str:
 def parameter_prompt(prompt: str, function: dict[str, Any]) -> str:
     """Build the prompt used to extract a function's argument values."""
 
-    if function['name'] == "fn_reverse_string":
-        resultat = "Parameters: {"
+    if any("regex" in key for key in function["parameters"].keys()):
+        resultat = "Answer: "
     else:
-        resultat = "Answer: {"
+        resultat = "Parameters: "
 
     param_list = []
     for key, value in function['parameters'].items():
@@ -46,6 +46,17 @@ class Model:
         """Store the LLM SDK instance used for encoding and logits."""
 
         self.model = model
+
+        with open(self.model.get_path_to_vocab_file(), encoding="utf-8") as f:
+            self.vocab: dict[str, int] = json.load(f)
+
+        self._text_ids = [id for txt, id in self.vocab.items()
+                          if '\\' not in txt and '\n' not in txt
+                          and '\t' not in txt and '\r' not in txt
+                          and '**' not in txt]
+
+        self._num_ids = [id for txt, id in self.vocab.items()
+                         if txt and all(c in "0123456789.-" for c in txt)]
 
     def select(self, prompt: str, functions: list[dict[str, Any]]) -> str:
         """Select a function name using constrained decoding."""
@@ -84,53 +95,64 @@ class Model:
 
         return ""
 
-    def extract(self, prompt: str, function: dict[str, Any]) -> dict[str, Any]:
-        """Extract argument values for the selected function."""
+    def generate_value(self, prompt: str, key: str, function: dict, out: str
+                       ) -> str:
+        fn_type = function["parameters"][key]["type"]
+        context = parameter_prompt(prompt, function)
+        ids = self.model.encode(context)[0].tolist()
+        out_tokens = self.model.encode(out)[0].tolist()
 
-        parameter = parameter_prompt(prompt, function)
-        ids = self.model.encode(parameter)[0].tolist()
+        prompt_token = self.model.encode(prompt)[0].tolist()
 
-        generated = []
-        params = {}
-        parenthese = []
+        value_tokens: list[int] = []
+        value = ""
+        for _ in range(len(prompt_token)):  # len of description
+            logits = self.model.get_logits_from_input_ids(
+                ids + out_tokens + value_tokens)
 
-        for key, value in function['parameters'].items():
-            key_tokens = self.model.encode(f'"{key}":')[0].tolist()
-            generated += key_tokens
-            value_tokens: list[int] = []
-
-            for _ in range(50):
-                logits = self.model.get_logits_from_input_ids(
-                    ids + generated + value_tokens)
-                next_token = logits.index(max(logits))
-                token_text = self.model.decode([next_token])
-
-                if '(' in token_text or '{' in token_text or '[' in token_text:
-                    parenthese.append(token_text)
-                elif ((')' in token_text or '}' in token_text or ']'
-                       in token_text) and len(parenthese) != 0):
-                    value_tokens.append(next_token)
-                    parenthese.pop()
-                    continue
-                if '}' in token_text and len(parenthese) == 0:
-                    break
-                value_tokens.append(next_token)
-
-            check_value = self.model.decode(value_tokens).strip().strip('"')
-            check_value = check_value.split('"')[0].rstrip(',').strip()
-            if not check_value:
-                params[key] = 0.0 if value['type'] == 'number' else ""
-            elif value['type'] in ('number', 'integer'):
-                match = re.search(r'-?\d+\.?\d*', check_value)
-                if match:
-                    if value['type'] == 'integer':
-                        params[key] = int(match.group())
-                    else:
-                        params[key] = float(match.group())
-                else:
-                    params[key] = 0
+            if fn_type == "number" or fn_type == "integer":
+                available_tokens = self._num_ids
             else:
-                params[key] = check_value
+                available_tokens = self._text_ids
 
-            generated += value_tokens
-        return params
+            new_logits = [float("-inf")] * len(logits)
+            for i in available_tokens:
+                new_logits[i] = logits[i]
+
+            next_token = new_logits.index(max(new_logits))
+            token_text = self.model.decode([next_token])
+            print(repr(token_text))
+
+            value_tokens.append(next_token)
+            value += token_text
+
+            if fn_type == "number" or fn_type == "integer":
+                if token_text == ".":
+                    break
+            else:
+                if '"' in token_text:
+                    break
+
+        check_value = value.strip().split('"')[0].split('.')[0].strip()
+
+        if fn_type == "number":
+            return str(float(check_value))
+        else:
+            return check_value
+
+    def extract(self, prompt: str, function: dict) -> dict:
+
+        keys = list(function["parameters"].keys())
+        out = "{"
+        for i, key in enumerate(keys):
+            out += json.dumps(key) + ": "
+            if function["parameters"][key]["type"] == "string":
+                out += '"'
+                out += self.generate_value(prompt, key, function, out) + '"'
+            else:
+                out += self.generate_value(prompt, key, function, out)
+            if i < len(keys) - 1:
+                out += ", "
+        out += "}"
+
+        return json.loads(out)
