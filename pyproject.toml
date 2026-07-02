@@ -1,11 +1,24 @@
 [project]
 name = "call-me-maybe"
 version = "0.1.0"
-requires-python = ">=3.13"
+requires-python = ">=3.10"
 dependencies = [
     "huggingface-hub>=1.20.1",
-    "numpy>=2.5.0",
+    "numpy>=2.0",
     "pydantic>=2.13.4",
     "torch>=2.12.1",
     "transformers>=5.12.1",
+]
+
+
+[[tool.mypy.overrides]]
+module = ["llm_sdk.*", "moulinette.*"]
+follow_imports = "skip"
+ignore_errors = true
+ignore_missing_imports = true
+
+[dependency-groups]
+dev = [
+    "flake8>=7.3.0",
+    "mypy>=2.1.0",
 ]

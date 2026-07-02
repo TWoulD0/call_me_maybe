@@ -4,16 +4,11 @@ from typing import Any
 
 def function_prompt(prompt: str, functions: list[dict[str, Any]]) -> str:
     """Build the prompt used to make the model choose a function."""
-
-    result = "Available functions:\n\n"
+    result = "Choose the function that matches the request.\n\n"
     for func in functions:
-        result += f"Function: {func['name']}\n"
-        result += f"Description: {func['description']}\n\n"
-
-    result += f"User request: {prompt}\n"
-    result += "Answer with ONLY the function name.\n\n"
-    result += "Function:"
-
+        result += f"- {func['description']} -> {func['name']}\n"
+    result += f"\nRequest: {prompt}\n"
+    result += "Function name:"
     return result
 
 
@@ -27,7 +22,7 @@ def parameter_prompt(prompt: str, function: dict[str, Any]) -> str:
 
     param_list = []
     for key, value in function['parameters'].items():
-        param_list.append((f'{key} ({value['type']})'))
+        param_list.append((f"{key} ({value['type']})"))
     result = (
         f'Extract JSON parameter values from this user request.\n'
         f'Function: {function["description"]}\n'
@@ -42,21 +37,24 @@ def parameter_prompt(prompt: str, function: dict[str, Any]) -> str:
 class Model:
     """Function-calling engine driven by constrained decoding."""
 
-    def __init__(self, model: Any):
+    def __init__(self, model: Any, visualize: bool = False):
         """Store the LLM SDK instance used for encoding and logits."""
 
         self.model = model
+        self.visualize = visualize
 
         with open(self.model.get_path_to_vocab_file(), encoding="utf-8") as f:
             self.vocab: dict[str, int] = json.load(f)
 
-        self._text_ids = [id for txt, id in self.vocab.items()
-                          if '\\' not in txt and '\n' not in txt
+        self._text_ids = [_id for txt, _id in self.vocab.items()
+                          if txt.count("\\") != 1 and '\n' not in txt
                           and '\t' not in txt and '\r' not in txt
                           and '**' not in txt]
 
         self._num_ids = [id for txt, id in self.vocab.items()
-                         if txt and all(c in "0123456789.-" for c in txt)]
+                         if txt and all(c in "0123456789.-," for c in txt)
+                         and '..' not in txt and '--' not in txt
+                         and ',,' not in txt]
 
     def select(self, prompt: str, functions: list[dict[str, Any]]) -> str:
         """Select a function name using constrained decoding."""
@@ -64,39 +62,32 @@ class Model:
         selection_prompt = function_prompt(prompt, functions)
 
         ids = self.model.encode(selection_prompt)[0].tolist()
-        good_tokens = [
-            self.model.encode(f["name"])[0].tolist() for f in functions]
+
+        good_tokens = [self.model.encode(f["name"])[0].tolist()
+                       for f in functions]
+        names = [f["name"] for f in functions]
+        chosen: list[int] = []
         output = ""
-
-        function_names = [fn["name"] for fn in functions]
-
-        position = 0
-        while position < max(len(lst) for lst in good_tokens):
-            tokens = (
-                lst[position] for lst in good_tokens if position < len(lst))
-            available_tokens = set(tokens)
-
+        for position in range(max(len(c) for c in good_tokens)):
+            alive = [c for c in good_tokens
+                     if len(c) > position and c[:position] == chosen]
+            if not alive:
+                break
+            allowed = {c[position] for c in alive}
             logits = self.model.get_logits_from_input_ids(ids)
             new_logits = [float("-inf")] * len(logits)
-            for i in available_tokens:
+            for i in allowed:
                 new_logits[i] = logits[i]
-            next_token = new_logits.index(max(new_logits))
-            ids.append(next_token)
+            nxt = new_logits.index(max(new_logits))
+            ids.append(nxt)
+            chosen.append(nxt)
+            output += self.model.decode([nxt])
+            if output.strip() in names:
+                return str(output.strip())
+        return output.strip() if output.strip() in names else ""
 
-            token_text = self.model.decode([next_token])
-            output += token_text
-            position += 1
-
-            # try:
-            cleaned_output = str(output.strip())
-            for name in function_names:
-                if cleaned_output == name:
-                    return cleaned_output
-
-        return ""
-
-    def generate_value(self, prompt: str, key: str, function: dict, out: str
-                       ) -> str:
+    def generate_value(self, prompt: str, key: str,
+                       function: dict[str, Any], out: str) -> str:
         fn_type = function["parameters"][key]["type"]
         context = parameter_prompt(prompt, function)
         ids = self.model.encode(context)[0].tolist()
@@ -106,7 +97,7 @@ class Model:
 
         value_tokens: list[int] = []
         value = ""
-        for _ in range(len(prompt_token)):  # len of description
+        for t in range(len(prompt_token)):
             logits = self.model.get_logits_from_input_ids(
                 ids + out_tokens + value_tokens)
 
@@ -121,26 +112,33 @@ class Model:
 
             next_token = new_logits.index(max(new_logits))
             token_text = self.model.decode([next_token])
-            print(repr(token_text))
+            if self.visualize:
+                print(repr(token_text))
 
             value_tokens.append(next_token)
             value += token_text
 
-            if fn_type == "number" or fn_type == "integer":
-                if token_text == ".":
+            if fn_type == "integer":
+                if "." in token_text or "," in token_text:
+                    break
+            if fn_type == "number":
+                if "," in token_text:
                     break
             else:
                 if '"' in token_text:
                     break
 
-        check_value = value.strip().split('"')[0].split('.')[0].strip()
-
         if fn_type == "number":
+            check_value = value.strip().split(',')[0].strip()
             return str(float(check_value))
+        if fn_type == "integer":
+            check_value = value.strip().split('.')[0].split(',')[0].strip()
+            return str(int(check_value))
         else:
+            check_value = value.strip().split('"')[0].strip()
             return check_value
 
-    def extract(self, prompt: str, function: dict) -> dict:
+    def extract(self, prompt: str, function: dict[str, Any]) -> dict[str, Any]:
 
         keys = list(function["parameters"].keys())
         out = "{"
@@ -154,5 +152,5 @@ class Model:
             if i < len(keys) - 1:
                 out += ", "
         out += "}"
-
-        return json.loads(out)
+        result: dict[str, Any] = json.loads(out)
+        return result
